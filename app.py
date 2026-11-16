@@ -135,6 +135,15 @@ def create_note():
     return jsonify(id=cur.lastrowid, title=title, body=body), 201
 
 
+@app.get("/api/notes/search")
+@login_required
+def search_notes():
+    like = "%" + request.args.get("q", "")[:100] + "%"
+    rows = db().execute("SELECT id, title, body FROM notes WHERE owner_id = ? AND (title LIKE ? OR body LIKE ?) "
+                        "ORDER BY id", (g.user_id, like, like)).fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
 @app.get("/api/notes/<int:note_id>")
 @login_required
 def get_note(note_id: int):
