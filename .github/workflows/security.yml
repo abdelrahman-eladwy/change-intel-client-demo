@@ -1,0 +1,247 @@
+# The client's own security workflow, with change-intel as the decision maker (advisory mode).
+# Set up from change-intel's ci/github/client-pipeline-example.yml; catalogue: .change-intel/catalogue.toml.
+#
+# The client's jobs are real tools: the app's tests, Gitleaks, Bandit and OSV-Scanner (pinned versions, downloads
+# checked by SHA-256). change-intel adds three jobs: decide, human-review and gate. Branch protection requires only
+# the `change-intel gate` check.
+#
+# ADVISORY MODE: choosing among the client's jobs is change-intel's accuracy-plan step 14 and is not switched on,
+# so decide puts every catalogue job in `run`.
+
+name: security
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  # The engine image, pinned by digest (signed with cosign by change-intel's engine-image workflow on main).
+  CHANGE_INTEL_IMAGE: ghcr.io/ahmedtamermahmoud/change-intel@sha256:51f003316b1cba8dc5111444de6718c8223653677af8ac43f1dfef36ec8b3619
+
+jobs:
+  # ---------------------------------------------------------------------------------------------- change-intel
+  decide:
+    name: change-intel decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      review: ${{ steps.decide.outputs.review }}
+      risk: ${{ steps.decide.outputs.risk }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Base and catalogue (trusted)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ci"
+          # where the PR branched off from the base branch as it is now (the event's base.sha does not move)
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          echo "BASE=$base" >> "$GITHUB_ENV"
+          # the catalogue comes from the base branch, so a pull request cannot edit its own policy
+          git show "origin/$BASE_REF:.change-intel/catalogue.toml" > "$RUNNER_TEMP/ci/catalogue.toml"
+      - name: Pull the engine
+        run: docker pull -q "$CHANGE_INTEL_IMAGE"
+      - name: Assess the change
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.CHANGE_INTEL_MODEL_KEY }}
+        run: |
+          set -euo pipefail
+          model=none
+          if [ -n "$OPENROUTER_API_KEY" ]; then model="openrouter:google/gemma-4-31b-it+openrouter:qwen/qwen3.8-27b"; fi
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e OPENROUTER_API_KEY \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w "$GITHUB_WORKSPACE" \
+            "$CHANGE_INTEL_IMAGE" assess --repo . --base "$BASE" --head HEAD --model "$model" \
+            --out "$RUNNER_TEMP/ci/assessment.json" --summary "$RUNNER_TEMP/ci/summary.md"
+      - name: Decide
+        id: decide
+        run: |
+          set -euo pipefail
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --entrypoint python "$CHANGE_INTEL_IMAGE" /opt/change-intel/ci/decide.py \
+            --catalogue "$RUNNER_TEMP/ci/catalogue.toml" --assessment "$RUNNER_TEMP/ci/assessment.json" \
+            --out "$RUNNER_TEMP/ci/decision.json" --summary "$RUNNER_TEMP/ci/decision.md" \
+            --github-output "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/ci/decision.md" "$RUNNER_TEMP/ci/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Hand the assessment to the gate
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: change-intel-decision
+          path: ${{ runner.temp }}/ci
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------------------------- the client's jobs
+  # Baseline jobs (settings.baseline): always run, even when decide failed.
+  tests:
+    needs: decide
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The app's tests
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r requirements.txt pytest==8.4.2
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q tests
+
+  gitleaks:
+    needs: decide
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Gitleaks 8.30.1 (writes gitleaks.sarif)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz"             https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir --redact --no-banner --report-format sarif --report-path gitleaks.sarif .
+      - name: Hand the result to the change-intel gate
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: change-intel-result-gitleaks
+          path: gitleaks.sarif
+          if-no-files-found: ignore
+
+  # Optional jobs: run when decide chose them, and always when decide did not succeed (fail safe).
+  bandit:
+    needs: decide
+    if: ${{ !cancelled() && (needs.decide.result != 'success' || contains(needs.decide.outputs.run, '"bandit"')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bandit 1.9.4 (writes bandit.sarif)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q "bandit[sarif]==1.9.4"
+          "$RUNNER_TEMP/venv/bin/bandit" -q -r . -x ./tests -f sarif -o bandit.sarif
+      - name: Hand the result to the change-intel gate
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: change-intel-result-bandit
+          path: bandit.sarif
+          if-no-files-found: ignore
+
+  osv:
+    needs: decide
+    if: ${{ !cancelled() && (needs.decide.result != 'success' || contains(needs.decide.outputs.run, '"osv"')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: OSV-Scanner 2.7.0 (writes osv.sarif)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/osv-scanner"             https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64
+          echo "160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" scan source --recursive --format sarif --output-file osv.sarif .
+      - name: Hand the result to the change-intel gate
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: change-intel-result-osv
+          path: osv.sarif
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------------------------- review + gate
+  human-review:
+    name: human-review
+    needs: decide
+    if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.review == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # read this run's approval record
+    environment: security-review # give it Required reviewers (Settings -> Environments)
+    steps:
+      # Starting is no proof (an environment without Required reviewers starts by itself): fail unless someone
+      # other than the PR's author approved this run in the environment.
+      - name: Check that a reviewer approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ENV_NAME: security-review
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          who=$(gh api "repos/$REPO/actions/runs/$RUN_ID/approvals" \
+            --jq '[.[] | select(.state == "approved" and any(.environments[]; .name == env.ENV_NAME))
+                  | .user.login | select(. != env.AUTHOR)] | unique | join(", ")')
+          if [ -z "$who" ]; then
+            echo "::error::Nobody but the PR's author approved this run in the '$ENV_NAME' environment."
+            exit 1
+          fi
+          echo "Approved by $who."
+
+  gate:
+    name: change-intel gate
+    needs: [decide, tests, gitleaks, bandit, osv, human-review] # every security job in the catalogue
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Catalogue from the base branch (trusted)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          sparse-checkout: .change-intel
+          persist-credentials: false
+          path: base
+      - name: Results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: change-intel-*
+          path: ${{ runner.temp }}/results
+      - name: Gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          docker pull -q "$CHANGE_INTEL_IMAGE"
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e NEEDS -e GITHUB_STEP_SUMMARY \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --entrypoint sh "$CHANGE_INTEL_IMAGE" -c 'exec python /opt/change-intel/ci/client_gate.py "$@" --needs-json "$NEEDS"' gate \
+            --catalogue "$GITHUB_WORKSPACE/base/.change-intel/catalogue.toml" \
+            --assessment "$RUNNER_TEMP/results/change-intel-decision/assessment.json" \
+            --results "$RUNNER_TEMP/results"
