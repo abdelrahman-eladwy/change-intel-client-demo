@@ -20,8 +20,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The engine image, pinned by digest (signed with cosign by change-intel's engine-image workflow on main).
-  CHANGE_INTEL_IMAGE: ghcr.io/ahmedtamermahmoud/change-intel@sha256:51f003316b1cba8dc5111444de6718c8223653677af8ac43f1dfef36ec8b3619
+  # The engine image, pinned by digest: release v0.1.0, signed with cosign (docs/engine-image.md, "Releases";
+  # verify it before you pin it, and pin a newer release's digest to upgrade).
+  CHANGE_INTEL_IMAGE: ghcr.io/ahmedtamermahmoud/change-intel@sha256:0929bcaa33e5d3519318ddcf40b8574ba506d074d1e3f428da4fdcbd607383b7
 
 jobs:
   # ---------------------------------------------------------------------------------------------- change-intel
