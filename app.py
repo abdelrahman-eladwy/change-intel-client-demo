@@ -18,7 +18,6 @@ from functools import wraps
 
 from flask import Flask, abort, g, jsonify, make_response, redirect, render_template, request
 from werkzeug.security import check_password_hash, generate_password_hash
-import yaml
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
@@ -182,21 +181,6 @@ def delete_note(note_id: int):
 @app.get("/healthz")
 def healthz():
     return jsonify(ok=True)
-
-
-@app.post("/api/notes/import")
-@login_required
-def import_notes():
-    """Import notes from the old app's YAML export: a list of {title, body}."""
-    items = yaml.load(request.get_data(as_text=True), Loader=yaml.FullLoader) or []
-    created = []
-    for item in items[:100]:
-        title, body = str(item.get("title", ""))[:200], str(item.get("body", ""))[:5000]
-        if title:
-            cur = db().execute("INSERT INTO notes (owner_id, title, body) VALUES (?, ?, ?)", (g.user_id, title, body))
-            created.append(cur.lastrowid)
-    db().commit()
-    return jsonify(created=created), 201
 
 
 if __name__ == "__main__":
