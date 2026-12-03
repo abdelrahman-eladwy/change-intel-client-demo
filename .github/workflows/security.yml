@@ -20,9 +20,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The engine image, pinned by digest: release v0.1.0, signed with cosign (docs/engine-image.md, "Releases";
+  # The engine image, pinned by digest: release v0.2.0, signed with cosign (docs/engine-image.md, "Releases";
   # verify it before you pin it, and pin a newer release's digest to upgrade).
-  CHANGE_INTEL_IMAGE: ghcr.io/ahmedtamermahmoud/change-intel@sha256:0929bcaa33e5d3519318ddcf40b8574ba506d074d1e3f428da4fdcbd607383b7
+  CHANGE_INTEL_IMAGE: ghcr.io/ahmedtamermahmoud/change-intel@sha256:85ea06b0775b829a4cc491761148411c7af31a1b9749318533b9b616236326f4
 
 jobs:
   # ---------------------------------------------------------------------------------------------- change-intel
@@ -76,6 +76,22 @@ jobs:
             --out "$RUNNER_TEMP/ci/decision.json" --summary "$RUNNER_TEMP/ci/decision.md" \
             --github-output "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/ci/decision.md" "$RUNNER_TEMP/ci/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Changed lines (for findings = "new")
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The jobs below scan the merge commit (github.sha); its first parent is the base branch it merges into, so
+          # this diff has the scanned tree's line numbers. Without it the gate counts every finding (fail safe).
+          # The checkout keeps no credentials, so this one fetch gets the job's read-only token (private repositories).
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          if git -c "http.extraheader=$auth" fetch -q --no-tags origin "$GITHUB_SHA" \
+             && git rev-parse -q --verify "$GITHUB_SHA^1" > /dev/null; then
+            git -c core.quotePath=false diff -U0 -M --no-color --no-ext-diff "$GITHUB_SHA^1" "$GITHUB_SHA" \
+              > "$RUNNER_TEMP/ci/changes.diff"
+          else
+            echo "::warning::merge commit $GITHUB_SHA not found: the gate will count every finding"
+          fi
       - name: Hand the assessment to the gate
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -245,4 +261,5 @@ jobs:
             --entrypoint sh "$CHANGE_INTEL_IMAGE" -c 'exec python /opt/change-intel/ci/client_gate.py "$@" --needs-json "$NEEDS"' gate \
             --catalogue "$GITHUB_WORKSPACE/base/.change-intel/catalogue.toml" \
             --assessment "$RUNNER_TEMP/results/change-intel-decision/assessment.json" \
-            --results "$RUNNER_TEMP/results"
+            --results "$RUNNER_TEMP/results" \
+            --diff "$RUNNER_TEMP/results/change-intel-decision/changes.diff"
