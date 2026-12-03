@@ -61,6 +61,22 @@ paths:
           description: Title required
         "401":
           description: Login required
+  /api/notes/search:
+    get:
+      summary: Search your notes by title or body
+      security:
+        - session: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: Matching notes
+        "401":
+          description: Login required
   /api/notes/{note_id}:
     parameters:
       - name: note_id
