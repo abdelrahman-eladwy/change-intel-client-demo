@@ -5,3 +5,4 @@ itsdangerous==2.2.0
 markupsafe==3.0.4
 blinker==1.9.0
 click==8.3.1
+pyyaml==5.3.1
