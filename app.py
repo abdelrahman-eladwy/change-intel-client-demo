@@ -85,7 +85,8 @@ def index():
     uid = current_user()
     notes = []
     if uid is not None:
-        notes = db().execute("SELECT id, title, body FROM notes WHERE owner_id = ? ORDER BY id", (uid,)).fetchall()
+        notes = db().execute("SELECT id, title, body FROM notes WHERE owner_id = ? ORDER BY title COLLATE NOCASE, id",
+                             (uid,)).fetchall()
     return render_template("index.html", logged_in=uid is not None, notes=notes)
 
 
@@ -119,17 +120,20 @@ def logout():
 @app.get("/api/notes")
 @login_required
 def list_notes():
-    rows = db().execute("SELECT id, title, body FROM notes WHERE owner_id = ? ORDER BY id", (g.user_id,)).fetchall()
+    rows = db().execute("SELECT id, title, body FROM notes WHERE owner_id = ? ORDER BY title COLLATE NOCASE, id",
+                        (g.user_id,)).fetchall()
     return jsonify([dict(r) for r in rows])
 
 
 @app.post("/api/notes")
 @login_required
 def create_note():
-    data = request.get_json(silent=True) or {}
-    title, body = str(data.get("title", ""))[:200], str(data.get("body", ""))[:5000]
+    data = request.get_json(silent=True) or request.form
+    title, body = str(data.get("title", "")).strip(), str(data.get("body", ""))[:5000]
     if not title:
-        return jsonify(error="title required"), 400
+        return jsonify(error="Please give the note a title."), 400
+    if len(title) > 100:
+        return jsonify(error="Titles can be at most 100 characters."), 400
     cur = db().execute("INSERT INTO notes (owner_id, title, body) VALUES (?, ?, ?)", (g.user_id, title, body))
     db().commit()
     return jsonify(id=cur.lastrowid, title=title, body=body), 201

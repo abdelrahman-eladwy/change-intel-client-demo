@@ -8,6 +8,11 @@
   <h1>Your notes</h1>
   {% if logged_in %}
     <form method="post" action="/logout"><button type="submit">Log out</button></form>
+    <form method="post" action="/api/notes">
+      <label>Title <input name="title" required maxlength="100"></label>
+      <label>Note <textarea name="body" rows="4"></textarea></label>
+      <button type="submit">Add note</button>
+    </form>
     {% if notes %}
       <ul>
       {% for n in notes %}
