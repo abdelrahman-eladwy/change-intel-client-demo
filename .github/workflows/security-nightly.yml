@@ -17,7 +17,7 @@ concurrency:
 env:
   # The engine image, pinned by digest (docs/engine-image.md, "Releases"); the same as the PR workflow's.
   # Release v0.2.6: ci/client_nightly.py needs v0.2.5 or later; v0.2.6 lists each finding (rule, file:line).
-  CHANGE_INTEL_IMAGE: ghcr.io/ahmedtamermahmoud/change-intel@sha256:4c0336b01af7f80c8e1dd1574522f46c7e3bfa62e59438ed286633cbefd9661e
+  CHANGE_INTEL_IMAGE: ghcr.io/ahmedtamermahmoud/change-intel@sha256:d1f6e14a119350539d34f49fb15d7bb133a2bca274d7e9f1a0c502a9f3d96a88
 
 jobs:
   # ---------------------------------------------------------------------------------------------- the client's jobs
