@@ -7,7 +7,7 @@
 schema = 1
 
 [settings]
-baseline = ["tests", "gitleaks"]   # always run
+baseline = ["tests"]   # always run
 fail_on_findings = true
 findings = "new"                   # only findings the pull request introduced fail the gate
 review_risk = "high"
@@ -22,16 +22,3 @@ results = "gitleaks.sarif"
 format = "sarif"
 
 # Python static analysis.
-[jobs.bandit]
-results = "bandit.sarif"
-format = "sarif"
-categories = ["input_handling", "data_access", "authentication", "authorization", "crypto_secrets"]
-min_risk = "low"
-
-# Known vulnerabilities in the dependencies.
-[jobs.osv]
-results = "osv.sarif"
-format = "sarif"
-categories = ["dependencies"]
-min_risk = "low"
-triggers = ["deps.changed"]

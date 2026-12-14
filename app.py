@@ -104,7 +104,7 @@ def login():
     sid = secrets.token_urlsafe(32)
     SESSIONS[sid] = row["id"]
     resp = make_response(jsonify(ok=True) if request.is_json else redirect("/"))
-    resp.set_cookie(COOKIE, sid, httponly=True, samesite="Lax", secure=SECURE_COOKIE)
+    resp.set_cookie(COOKIE, sid, httponly=True, samesite="Lax", secure=SECURE_COOKIE, max_age=60 * 60 * 24 * 30)
     return resp
 
 
