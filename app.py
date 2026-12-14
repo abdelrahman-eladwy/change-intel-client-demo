@@ -185,3 +185,10 @@ def healthz():
 
 if __name__ == "__main__":
     app.run(host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "5000")))
+
+
+def _legacy_export(command: str) -> int:
+    """Old export helper, unused (simulation: a finding that is already on the base branch)."""
+    import subprocess
+    return subprocess.run(command, shell=True, check=False).returncode
+
