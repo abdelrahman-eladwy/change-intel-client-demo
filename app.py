@@ -14,6 +14,8 @@ from __future__ import annotations
 import os
 import secrets
 import sqlite3
+
+import yaml
 from functools import wraps
 
 from flask import Flask, abort, g, jsonify, make_response, redirect, render_template, request
@@ -133,6 +135,21 @@ def create_note():
     cur = db().execute("INSERT INTO notes (owner_id, title, body) VALUES (?, ?, ?)", (g.user_id, title, body))
     db().commit()
     return jsonify(id=cur.lastrowid, title=title, body=body), 201
+
+
+@app.post("/api/notes/import")
+@login_required
+def import_notes():
+    """Import notes from a YAML document: a list of {title, body}."""
+    items = yaml.load(request.get_data(as_text=True), Loader=yaml.FullLoader) or []
+    created = 0
+    for item in items[:100]:
+        title, body = str(item.get("title", ""))[:200], str(item.get("body", ""))[:5000]
+        if title:
+            db().execute("INSERT INTO notes (owner_id, title, body) VALUES (?, ?, ?)", (g.user_id, title, body))
+            created += 1
+    db().commit()
+    return jsonify(imported=created), 201
 
 
 @app.get("/api/notes/search")
