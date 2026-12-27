@@ -110,7 +110,6 @@ def login():
 
 @app.post("/logout")
 def logout():
-    SESSIONS.pop(request.cookies.get(COOKIE, ""), None)
     resp = make_response(jsonify(ok=True) if request.is_json else redirect("/"))
     resp.delete_cookie(COOKIE)
     return resp
