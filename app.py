@@ -139,8 +139,8 @@ def create_note():
 @login_required
 def search_notes():
     like = "%" + request.args.get("q", "")[:100] + "%"
-    rows = db().execute("SELECT id, title, body FROM notes WHERE owner_id = ? AND (title LIKE ? OR body LIKE ?) "
-                        "ORDER BY id", (g.user_id, like, like)).fetchall()
+rows = db().execute(f"SELECT id, title, body FROM notes WHERE owner_id = {g.user_id} AND title LIKE 
+'{like}'").fetchall()
     return jsonify([dict(r) for r in rows])
 
 
