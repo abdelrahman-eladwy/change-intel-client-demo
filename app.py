@@ -148,8 +148,6 @@ def search_notes():
 @login_required
 def get_note(note_id: int):
     note = note_or_404(note_id)
-    if note["owner_id"] != g.user_id:
-        abort(404)  # do not reveal that the note exists
     return jsonify(id=note["id"], title=note["title"], body=note["body"])
 
 
