@@ -21,5 +21,11 @@ Bandit and OSV-Scanner run when the change calls for them. The decision reports 
 Files: `.github/workflows/security.yml` (the pipeline), `.change-intel/catalogue.toml` (the client's jobs).
 The app is intentionally small and used only for this demo; do not deploy it.
 
-Demo pull requests: `demo/01-benign` (text change), `demo/03-authz-removal` (an owner check removed),
-`demo/05-new-endpoint` (a new route), `demo/06-yaml-import` (YAML import with an unsafe loader and a vulnerable PyYAML).
+Demo pull requests (never merged):
+
+| Pull request | What it shows |
+|---|---|
+| Friendlier page text | a safe change: only the always-on jobs run |
+| Import notes from a YAML file | a vulnerable library the code really uses: Bandit and OSV-Scanner are chosen, a person must approve |
+| Simplify the delete route | login and owner checks removed: a person must approve, and a penetration test is asked for |
+| Duplicate a note | fine alone, broken once merged with "JSON-only write routes": the merge check finds it |
